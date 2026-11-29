@@ -180,7 +180,7 @@ jobs:
       # no gha cache — nothing is written to a registry, so there is no
       # frappe-buildcache package to store, prune or authenticate.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       # Build base FIRST so the shared pristine builder-base layers land in the
       # builder cache before the patched build consumes them.
       - name: Build unpatched base Docker image (frappe:base)
@@ -275,7 +275,7 @@ jobs:
       # from cache, Trivy still checks freshness itself (>24 h re-downloads), so
       # a stale entry costs a metadata request, never a wrong scan.
       - name: Cache Trivy database
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/trivy
           key: trivy-db-${{ runner.os }}-${{ runner.arch }}-${{ env.TRIVY_VERSION }}-${{ github.run_id }}
@@ -609,7 +609,7 @@ jobs:
       # from cache, Trivy still checks freshness itself (>24 h re-downloads), so
       # a stale entry costs a metadata request, never a wrong scan.
       - name: Cache Trivy database
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/trivy
           key: trivy-db-${{ runner.os }}-${{ runner.arch }}-${{ env.TRIVY_VERSION }}-${{ github.run_id }}
