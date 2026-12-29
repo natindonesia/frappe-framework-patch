@@ -220,7 +220,10 @@ RUN su - frappe -c 'git config --global --add safe.directory "*"' \
       /home/frappe/frappe-bench' \
     && rm -rf /tmp/frappe \
     && cd /home/frappe/frappe-bench \
-    && echo "{}" > sites/common_site_config.json
+    # frappe 16.68's studio frontend imports socketio_port as a named export
+    # from common_site_config.json during `bench build`, so keep the default
+    # 9000 here instead of an empty object.
+    && echo '{"socketio_port": 9000}' > sites/common_site_config.json
 
 # opentelemetry packages into the bench virtualenv created by bench init.
 # Separate layer: only re-runs when the bench init layer above changes.
