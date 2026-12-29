@@ -1,8 +1,8 @@
 diff --git a/frappe/auth.py b/frappe/auth.py
-index 7c1605f..a2fc1ad 100644
+index 9bc95ae..a3f62bc 100644
 --- a/frappe/auth.py
 +++ b/frappe/auth.py
-@@ -725,6 +725,20 @@ def validate_api_key_secret(api_key, api_secret, frappe_authorization_source=Non
+@@ -730,6 +730,20 @@ def validate_api_key_secret(api_key, api_secret, frappe_authorization_source=Non
  		raise frappe.AuthenticationError
  
  	doctype = frappe_authorization_source or "User"
@@ -23,7 +23,7 @@ index 7c1605f..a2fc1ad 100644
  	try:
  		docname = frappe.db.get_value(
  			doctype=doctype, filters={"api_key": api_key, "enabled": True}, fieldname=["name"]
-@@ -744,6 +758,14 @@ def validate_api_key_secret(api_key, api_secret, frappe_authorization_source=Non
+@@ -749,6 +763,14 @@ def validate_api_key_secret(api_key, api_secret, frappe_authorization_source=Non
  		if frappe.local.login_manager.user in ("", "Guest"):
  			frappe.set_user(user)
  		frappe.local.form_dict = form_dict
@@ -39,10 +39,10 @@ index 7c1605f..a2fc1ad 100644
  		raise frappe.AuthenticationError
  
 diff --git a/frappe/cache_manager.py b/frappe/cache_manager.py
-index 3668327..b62b010 100644
+index 5cc44ca..450eb22 100644
 --- a/frappe/cache_manager.py
 +++ b/frappe/cache_manager.py
-@@ -99,11 +99,24 @@ def clear_user_cache(user=None):
+@@ -101,11 +101,24 @@ def clear_user_cache(user=None):
  	if user:
  		frappe.cache.hdel_names(user_cache_keys, user)
  		frappe.cache.delete_keys("user:" + user)
@@ -68,10 +68,10 @@ index 3668327..b62b010 100644
  
  def clear_domain_cache(user=None):
 diff --git a/frappe/core/doctype/user/user.py b/frappe/core/doctype/user/user.py
-index 4ff8597..5aa057c 100644
+index 5b7cf77..e893e6d 100644
 --- a/frappe/core/doctype/user/user.py
 +++ b/frappe/core/doctype/user/user.py
-@@ -331,6 +331,14 @@ class User(Document):
+@@ -359,6 +359,14 @@ class User(Document):
  		self.share_with_self()
  		clear_notifications(user=self.name)
  		frappe.clear_cache(user=self.name)
@@ -83,10 +83,10 @@ index 4ff8597..5aa057c 100644
 +				frappe.cache.delete_value(f"api_auth_cache:{old_doc.api_key}")
 +		except Exception:
 +			pass
- 		now = frappe.in_test or frappe.flags.in_install
  		self.send_password_notification(self.__new_password)
  		self.__new_password = None
-@@ -629,6 +637,11 @@ class User(Document):
+ 		if sync_contact:
+@@ -663,6 +671,11 @@ class User(Document):
  
  	def on_trash(self):
  		frappe.clear_cache(user=self.name)
@@ -98,7 +98,7 @@ index 4ff8597..5aa057c 100644
  		if self.name in STANDARD_USERS:
  			throw(_("User {0} cannot be deleted").format(self.name))
  
-@@ -1573,6 +1586,11 @@ def generate_keys(user: str):
+@@ -1819,6 +1832,11 @@ def generate_keys(user: str):
  		user_details.api_key = api_key
  	user_details.api_secret = api_secret
  	user_details.save()

@@ -11,8 +11,6 @@
 #   0002-remove-frappe-build-comment.patch      REMOVES "Built on Frappe" from templates/base.html
 #   0003-desktop-remove-frappe-support-link.patch REMOVES "Frappe Support" from desk/page/desktop/desktop.js
 #   0004-desktop-remove-about-link.patch        REMOVES "frappe.ui.toolbar.show_about" from desk/page/desktop/desktop.js
-#   0005-sidebar-remove-crm-banner.patch        REMOVES "Switch to CRM" from public/js/frappe/ui/sidebar/sidebar.js
-#                                               -> base PRESENT, latest ABSENT
 #   0006-realtime-backend-url-and-origin-handling.patch ADDS "FRAPPE_BACKEND_URL" to realtime/utils.js
 #                                               -> base ABSENT,  latest PRESENT
 #   0009-administrator-account-hardening.patch  ADDS Administrator password policy
@@ -65,10 +63,6 @@ check frappe:latest no  frappe/desk/page/desktop/desktop.js "Frappe Support" 000
 # 0004-desktop-remove-about-link.patch
 check frappe:base   yes frappe/desk/page/desktop/desktop.js "frappe.ui.toolbar.show_about" 0004-desktop-remove-about-link.patch
 check frappe:latest no  frappe/desk/page/desktop/desktop.js "frappe.ui.toolbar.show_about" 0004-desktop-remove-about-link.patch
-
-# 0005-sidebar-remove-crm-banner.patch
-check frappe:base   yes frappe/public/js/frappe/ui/sidebar/sidebar.js "Switch to CRM" 0005-sidebar-remove-crm-banner.patch
-check frappe:latest no  frappe/public/js/frappe/ui/sidebar/sidebar.js "Switch to CRM" 0005-sidebar-remove-crm-banner.patch
 
 # 0006-realtime-backend-url-and-origin-handling.patch
 check frappe:base   no  node_utils.js "FRAPPE_BACKEND_URL" 0006-realtime-backend-url-and-origin-handling.patch

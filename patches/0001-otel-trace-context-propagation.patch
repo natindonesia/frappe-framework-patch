@@ -1,6 +1,6 @@
 diff --git a/frappe/integrations/trace_context.py b/frappe/integrations/trace_context.py
 new file mode 100644
-index 0000000000..a83b4762e1
+index 0000000..a83b476
 --- /dev/null
 +++ b/frappe/integrations/trace_context.py
 @@ -0,0 +1,56 @@
@@ -61,103 +61,63 @@ index 0000000000..a83b4762e1
 +    except Exception:
 +        return
 diff --git a/frappe/utils/background_jobs.py b/frappe/utils/background_jobs.py
-index 0fe2d769b2..954babed57 100644
+index d1a3801..dd27414 100644
 --- a/frappe/utils/background_jobs.py
 +++ b/frappe/utils/background_jobs.py
-@@ -27,6 +27,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fi
- import frappe
- import frappe.monitor
+@@ -30,6 +30,7 @@ import frappe.monitor
+ import frappe.utils.error
+ import frappe.utils.logger
  from frappe import _
 +from frappe.integrations.trace_context import attach_trace_context, detach_trace_context, get_trace_context
  from frappe.utils import CallbackManager, cint, get_bench_id, get_sites
  from frappe.utils.caching import site_cache
  from frappe.utils.commands import log
-@@ -182,6 +183,7 @@ def enqueue(
- 		"job_name": job_name or method_name,
- 		"is_async": is_async,
+@@ -232,6 +233,8 @@ def enqueue(
  		"kwargs": kwargs,
-+		"_trace_context": get_trace_context(),
  	}
  
++	queue_args["_trace_context"] = get_trace_context()
++
  	on_failure = on_failure or truncate_failed_registry
-@@ -236,13 +238,73 @@ def run_doc_method(doctype, name, doc_method, **kwargs):
+ 
+ 	if at_front_when_starved and q.count > QUEUE_STARVATION_THRESHOLD:
+@@ -285,11 +288,21 @@ def run_doc_method(doctype, name, doc_method, **kwargs):
  	getattr(frappe.get_doc(doctype, name), doc_method)(**kwargs)
  
  
 -def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True, retry=0):
-+_WORKER_CONNECTION_CACHE = {}  # site -> db_instance
-+
-+
-+def _get_worker_db(site: str):
-+	"""Reuse persistent DB connection for workers when running in no-fork mode."""
-+	if not os.environ.get("FRAPPE_BACKGROUND_WORKERS_NOFORK"):
-+		frappe.init(site, force=True, is_job=True)
-+		frappe.connect()
-+		return
-+
-+	cached_db = _WORKER_CONNECTION_CACHE.get(site)
-+	if cached_db is not None:
-+		try:
-+			if hasattr(cached_db, "_conn") and cached_db._conn:
-+				cached_db._conn.ping(reconnect=True)
-+				frappe.init(site, force=True, is_job=True)
-+				frappe.local.db = cached_db
-+				return
-+		except Exception:
-+			try:
-+				cached_db.close()
-+			except Exception:
-+				pass
-+			_WORKER_CONNECTION_CACHE.pop(site, None)
-+
-+	# Close any other cached connections if switching sites to avoid connection bloat
-+	for other_site, other_db in list(_WORKER_CONNECTION_CACHE.items()):
-+		if other_site != site:
-+			try:
-+				other_db.close()
-+			except Exception:
-+				pass
-+			_WORKER_CONNECTION_CACHE.pop(other_site, None)
-+
-+	frappe.init(site, force=True, is_job=True)
-+	frappe.connect()
-+	_WORKER_CONNECTION_CACHE[site] = frappe.local.db
-+
-+
-+def _teardown_worker_job(site: str):
-+	"""Teardown worker job: reset transaction, flush locals, and preserve DB if in nofork mode."""
-+	if not os.environ.get("FRAPPE_BACKGROUND_WORKERS_NOFORK"):
-+		frappe.destroy()
-+		return
-+
-+	db = getattr(frappe.local, "db", None)
-+	if db is not None:
-+		try:
-+			db.rollback()
-+			_WORKER_CONNECTION_CACHE[site] = db
-+		except Exception:
-+			try:
-+				db.close()
-+			except Exception:
-+				pass
-+			_WORKER_CONNECTION_CACHE.pop(site, None)
-+
-+	frappe.release_local(frappe.local)
-+
-+
 +def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True, retry=0, _trace_context: dict | None = None):
  	"""Executes job in a worker, performs commit/rollback and logs if there is any error"""
+ 	previous_job = getattr(frappe.local, "job", None)
+ 	try:
+-		return _execute_job(site, method, event, job_name, kwargs, user=user, is_async=is_async, retry=retry)
++		return _execute_job(
++			site,
++			method,
++			event,
++			job_name,
++			kwargs,
++			user=user,
++			is_async=is_async,
++			retry=retry,
++			_trace_context=_trace_context,
++		)
+ 	finally:
+ 		# sync jobs skip frappe.destroy(), so put back the caller's frappe.local.job;
+ 		# a retry calls execute_job again, so every call undoes its own change
+@@ -300,9 +313,10 @@ def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True,
+ 				del frappe.local.job
+ 
+ 
+-def _execute_job(site, method, event, job_name, kwargs, user=None, is_async=True, retry=0):
++def _execute_job(site, method, event, job_name, kwargs, user=None, is_async=True, retry=0, _trace_context: dict | None = None):
  	retval = None
+ 	retrying = False
 +	attach_token = None
  
  	if is_async:
--		frappe.init(site, force=True, is_job=True)
--		frappe.connect()
-+		_get_worker_db(site)
- 		if os.environ.get("CI"):
- 			from frappe.tests.utils import toggle_test_mode
- 
-@@ -266,6 +328,8 @@ def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True,
+ 		frappe.init(site, force=True, is_job=True)
+@@ -330,6 +344,8 @@ def _execute_job(site, method, event, job_name, kwargs, user=None, is_async=True
  		after_job=CallbackManager(),
  	)
  
@@ -166,35 +126,19 @@ index 0fe2d769b2..954babed57 100644
  	for before_job_task in frappe.get_hooks("before_job"):
  		frappe.call(before_job_task, method=method_name, kwargs=kwargs, transaction_type="job")
  
-@@ -284,10 +348,11 @@ def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True,
- 			# 1205 = lock wait timeout
- 			# or RetryBackgroundJobError is explicitly raised
- 			frappe.job.after_job.reset()
-+			_WORKER_CONNECTION_CACHE.pop(site, None)
- 			frappe.destroy()
- 			time.sleep(retry + 1)
- 
--			return execute_job(site, method, event, job_name, kwargs, is_async=is_async, retry=retry + 1)
-+			return execute_job(site, method, event, job_name, kwargs, is_async=is_async, retry=retry + 1, _trace_context=_trace_context)
+@@ -370,6 +386,7 @@ def _execute_job(site, method, event, job_name, kwargs, user=None, is_async=True
+ 				user=user,
+ 				is_async=is_async,
+ 				retry=retry + 1,
++				_trace_context=_trace_context,
+ 			)
  
  		else:
- 			frappe.log_error(title=method_name)
-@@ -306,15 +371,15 @@ def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True,
+@@ -394,6 +411,7 @@ def _execute_job(site, method, event, job_name, kwargs, user=None, is_async=True
  		return retval
  
  	finally:
 +		detach_trace_context(attach_token)
- 		if not hasattr(frappe.local, "site"):
--			frappe.init(site, force=True, is_job=True)
--			frappe.connect()
-+			_get_worker_db(site)
- 		for after_job_task in frappe.get_hooks("after_job"):
- 			frappe.call(after_job_task, method=method_name, kwargs=kwargs, result=retval)
- 		frappe.local.job.after_job.run()
- 
- 		if is_async:
--			frappe.destroy()
-+			_teardown_worker_job(site)
- 
- 
- def start_worker(
+ 		if not retrying:
+ 			if not hasattr(frappe.local, "site"):
+ 				frappe.init(site, force=True, is_job=True)

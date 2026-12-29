@@ -87,12 +87,6 @@ PATCH_MARKERS = [
         "removed",
     ),
     (
-        "0005-sidebar-remove-crm-banner.patch",
-        "frappe/public/js/frappe/ui/sidebar/sidebar.js",
-        "Switch to CRM",
-        "removed",
-    ),
-    (
         "0006-realtime-backend-url-and-origin-handling.patch",
         "node_utils.js",
         "FRAPPE_BACKEND_URL",

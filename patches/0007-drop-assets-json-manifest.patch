@@ -1,8 +1,17 @@
 diff --git a/esbuild/esbuild.js b/esbuild/esbuild.js
-index 5f5f805c1a..da4890d43b 100644
+index 2491f04..3ffc2e2 100644
 --- a/esbuild/esbuild.js
 +++ b/esbuild/esbuild.js
-@@ -66,7 +66,7 @@ const argv = yargs
+@@ -1,8 +1,6 @@
+ const path = require("path");
+ const fs = require("fs");
+ const glob = require("fast-glob");
+-const { update_assets_json, merge_island_assets } = require("./assets_json");
+-const { get_cached_island_assets } = require("./cached_islands");
+ const esbuild = require("esbuild");
+ const vue = require("esbuild-plugin-vue3");
+ const yargs = require("yargs");
+@@ -68,7 +66,7 @@ const argv = yargs
  	.option("using-cached", {
  		type: "boolean",
  		description:
@@ -11,7 +20,7 @@ index 5f5f805c1a..da4890d43b 100644
  	})
  	.option("esbuild-target", {
  		type: "string",
-@@ -111,7 +111,6 @@ async function execute() {
+@@ -113,7 +111,6 @@ async function execute() {
  	console.time(TOTAL_BUILD_TIME);
  	if (USING_CACHED) {
  		await update_assets_json_from_built_assets(APPS);
@@ -19,7 +28,7 @@ index 5f5f805c1a..da4890d43b 100644
  		console.timeEnd(TOTAL_BUILD_TIME);
  		process.exit(0);
  	}
-@@ -146,51 +145,33 @@ async function execute() {
+@@ -154,58 +151,33 @@ async function execute() {
  }
  
  async function update_assets_json_from_built_assets(apps) {
@@ -27,13 +36,13 @@ index 5f5f805c1a..da4890d43b 100644
 -	const assets_rtl = await get_assets_json_path_and_obj(true);
 -
 +	// Used by `bench build --using-cached`: mirror each app's prebuilt dist tree
-+	// into sites/assets. Bundle filenames are unhashed, so a destination file
-+	// may already exist from an older release - always overwrite it. Nothing is
++	// into sites/assets. Bundle filenames are hashed, so a destination file may
++	// already exist from an older release - always overwrite it. Nothing is
 +	// written to assets.json; that manifest is gone (see
 +	// patches/0007-drop-assets-json-manifest.patch) and python derives the
 +	// name -> path map from the served tree instead.
  	for (const app of apps) {
--		await update_assets_obj(app, assets.obj, assets_rtl.obj);
+-		assets.obj = await update_assets_obj(app, assets.obj, assets_rtl.obj);
 -	}
 -
 -	for (const { obj, path } of [assets, assets_rtl]) {
@@ -47,11 +56,11 @@ index 5f5f805c1a..da4890d43b 100644
 +async function copy_built_assets(app) {
  	const app_path = path.join(apps_path, app, app);
  	const dist_path = path.join(app_path, "public", "dist");
-+	// Hashed names: "js/marketplace.bundle.6SCSPSGQ.js", "css/desk.bundle.<hash>.css"
-+	// (rtl css lands in css-rtl/ with an -rtl suffix inside the hash segment).
-+	// The name -> path map python derives from this tree reproduces the old
-+	// assets.json key/value pairs exactly, from files that provably exist.
- 	const files = await glob("**/*.bundle.*.{js,css}", { cwd: dist_path });
+-	const files = await glob("**/*.bundle.*.{js,css}", { cwd: dist_path });
++	const files = await glob(
++		["**/*.bundle.*.{js,css}", "**/*.island.*.{js,css}"],
++		{ cwd: dist_path }
++	);
  	const assets_dist = path.join("assets", app, "dist");
 -	const prefix = path.join("/", assets_dist);
  
@@ -80,12 +89,19 @@ index 5f5f805c1a..da4890d43b 100644
 -		} else {
 -			assets[key] = value;
 -		}
+-	}
+-
+-	const islands = await get_cached_island_assets(dist_path, prefix);
+-	for (const [dir, written] of Object.entries(islands)) {
+-		assets = merge_island_assets(assets, path.posix.join(prefix, dir, "/"), written);
 +		fs.mkdirSync(path.dirname(dest_path), { recursive: true });
 +		fs.copyFileSync(source_path, dest_path);
  	}
+-	return assets;
  }
  
-@@ -317,6 +298,10 @@ function build_style_files({ files, outdir, rtl_style = false }) {
+ function build_assets_for_apps(apps, files) {
+@@ -336,6 +308,10 @@ function build_style_files({ files, outdir, rtl_style = false }) {
  function get_build_options(files, outdir, plugins) {
  	return {
  		entryPoints: files,
@@ -96,7 +112,7 @@ index 5f5f805c1a..da4890d43b 100644
  		entryNames: "[dir]/[name].[hash]",
  		target: [ESBUILD_TARGET],
  		outdir,
-@@ -435,12 +420,15 @@ function log_built_assets(results) {
+@@ -454,12 +430,15 @@ function log_built_assets(results) {
  	log(cliui.toString());
  }
  
@@ -114,7 +130,7 @@ index 5f5f805c1a..da4890d43b 100644
  	prev_assets_json = curr_assets_json;
  	let out = {};
  	for (let output in metafile.outputs) {
-@@ -449,20 +437,14 @@ async function write_assets_json(metafile) {
+@@ -468,23 +447,13 @@ async function write_assets_json(metafile) {
  		if (info.entryPoint) {
  			let key = path.basename(info.entryPoint);
  			if (key.endsWith(".css") && asset_path.includes("/css-rtl/")) {
@@ -125,18 +141,21 @@ index 5f5f805c1a..da4890d43b 100644
  		}
  	}
  
--	let { obj: assets_json, path: assets_json_path } = await get_assets_json_path_and_obj(rtl);
--	// update with new values
--	let new_assets_json = Object.assign({}, assets_json, out);
+-	const { next: new_assets_json } = await update_assets_json(
+-		get_assets_json_path(rtl),
+-		(assets_json) => ({
+-			...assets_json,
+-			...out,
+-		})
+-	);
 -	curr_assets_json = new_assets_json;
-+	curr_assets_json = Object.assign({}, curr_assets_json, out);
- 
--	await fs.promises.writeFile(assets_json_path, JSON.stringify(new_assets_json, null, 4));
+-
 -	await update_assets_json_in_cache();
++	curr_assets_json = Object.assign({}, curr_assets_json, out);
  	if (argv["save-metafiles"]) {
  		// use current timestamp in readable formate as a suffix for filename
  		let current_timestamp = new Date().getTime();
-@@ -471,43 +453,11 @@ async function write_assets_json(metafile) {
+@@ -493,46 +462,11 @@ async function write_assets_json(metafile) {
  		log(`Saved metafile as ${metafile_name}`);
  	}
  	return {
@@ -165,9 +184,12 @@ index 5f5f805c1a..da4890d43b 100644
 -	});
 -}
 -
+-function get_assets_json_path(is_rtl) {
+-	return path.resolve(assets_path, is_rtl ? "assets-rtl.json" : "assets.json");
+-}
+-
 -async function get_assets_json_path_and_obj(is_rtl) {
--	const file_name = is_rtl ? "assets-rtl.json" : "assets.json";
--	const assets_json_path = path.resolve(assets_path, file_name);
+-	const assets_json_path = get_assets_json_path(is_rtl);
 -	let assets_json;
 -	try {
 -		assets_json = await fs.promises.readFile(assets_json_path, "utf-8");
@@ -182,10 +204,10 @@ index 5f5f805c1a..da4890d43b 100644
  	let cwd = process.cwd();
  	let { execSync } = require("child_process");
 diff --git a/frappe/utils/__init__.py b/frappe/utils/__init__.py
-index e6b880d5ca..47e9293c01 100644
+index 875cd1f..30cbe80 100644
 --- a/frappe/utils/__init__.py
 +++ b/frappe/utils/__init__.py
-@@ -939,33 +939,93 @@ def get_file_size(path, format=False):
+@@ -1081,33 +1081,109 @@ def get_file_size(path, format=False):
  
  
  def get_build_version():
@@ -244,37 +266,53 @@ index e6b880d5ca..47e9293c01 100644
 +	via frappe.client_cache.clear_cache(). In developer mode always scan fresh -
 +	the watcher rewrites bundles constantly.
 +	"""
++
++	def _scan_assets():
++		import glob
++		import re
  
 -		if assets_rtl := frappe.read_file("assets/assets-rtl.json"):
 -			assets.update(frappe.parse_json(assets_rtl))
-+	def _scan_assets():
-+		import glob
-+
 +		assets = {}
 +		assets_path = os.path.join(frappe.local.sites_path, "assets")
++		island_file = re.compile(r"\.island\..+\.(js|css)$")
 +
 +		for path in sorted(glob.glob(os.path.join(assets_path, "*", "dist", "*"))):
 +			kind = os.path.basename(path)
-+			if kind not in ("js", "css", "css-rtl"):
++			if not os.path.isdir(path):
 +				continue
-+
 +			app = os.path.basename(os.path.dirname(os.path.dirname(path)))
 +			try:
-+				names = os.listdir(path)
++				names = sorted(os.listdir(path))
 +			except OSError:
 +				continue
 +
-+			for name in sorted(names):
-+				# "desk.bundle.<hash>.js" -> key "desk.bundle.js": the logical
-+				# name frappe links, exactly like the old assets.json did.
-+				# rtl bundles are keyed like their LTR twin, prefixed rtl_.
-+				parts = name.split(".")
-+				if len(parts) < 4 or ".bundle." not in name or not name.endswith((".js", ".css")):
++			if kind in ("js", "css", "css-rtl"):
++				for name in names:
++					# "desk.bundle.<hash>.js" -> key "desk.bundle.js": the logical
++					# name frappe links, exactly like the old assets.json did.
++					# rtl bundles are keyed like their LTR twin, prefixed rtl_.
++					parts = name.split(".")
++					if len(parts) < 4 or ".bundle." not in name or not name.endswith((".js", ".css")):
++						continue
++					key = ".".join(parts[:-2] + [parts[-1]])
++					if kind == "css-rtl":
++						key = f"rtl_{key}"
++					assets[key] = f"/assets/{app}/dist/{kind}/{name}"
++				continue
++
++			# Vite island builds (dist/island, dist/page-island, ...): match
++			# middleware that maps "<name>.island.<hash>.js" -> "<name>.island.js"
++			# and attaches the build's "<app>.island.<hash>.css" to each island.
++			island_files = [name for name in names if island_file.search(name)]
++			css_file = next((name for name in island_files if name.endswith(".css")), None)
++			for name in island_files:
++				if not name.endswith(".js"):
 +					continue
-+				key = ".".join(parts[:-2] + [parts[-1]])
-+				if kind == "css-rtl":
-+					key = f"rtl_{key}"
-+				assets[key] = f"/assets/{app}/dist/{kind}/{name}"
++				island_name = name[: name.rfind(".island.")]
++				assets[f"{island_name}.island.js"] = f"/assets/{app}/dist/{kind}/{name}"
++				if css_file:
++					assets[f"{island_name}.island.css"] = f"/assets/{app}/dist/{kind}/{css_file}"
  
  		return assets
  

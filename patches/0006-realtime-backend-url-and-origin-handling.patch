@@ -17,7 +17,7 @@ index 0fc5a37..0c39721 100644
  }
  
 diff --git a/realtime/index.js b/realtime/index.js
-index f333710..38f3c84 100644
+index f3c05ed..e4591f9 100644
 --- a/realtime/index.js
 +++ b/realtime/index.js
 @@ -10,7 +10,9 @@ const server = http.createServer();
@@ -31,7 +31,7 @@ index f333710..38f3c84 100644
  		origin: true,
  		credentials: true,
  	},
-@@ -66,7 +68,18 @@ function get_app_handlers(app) {
+@@ -67,7 +69,18 @@ function get_app_handlers(app) {
  	return handler;
  }
  
@@ -51,7 +51,7 @@ index f333710..38f3c84 100644
  // =======================
  
  // Consume events sent from python via redis pub-sub channel.
-@@ -75,7 +88,16 @@ const subscriber = get_redis_subscriber();
+@@ -77,7 +90,16 @@ subscriber.on("error", (err) => console.warn("realtime: redis error", err.messag
  (async () => {
  	await subscriber.connect();
  	subscriber.subscribe("events", (message) => {
@@ -70,11 +70,11 @@ index f333710..38f3c84 100644
  		if (message.room) {
  			io.of(namespace).to(message.room).emit(message.event, message.message);
 diff --git a/realtime/middlewares/authenticate.js b/realtime/middlewares/authenticate.js
-index 6539977..a40327c 100644
+index ab9301c..a361898 100644
 --- a/realtime/middlewares/authenticate.js
 +++ b/realtime/middlewares/authenticate.js
-@@ -5,9 +5,18 @@ const conf = get_conf();
- const redisClient = get_redis_subscriber("redis_queue");
+@@ -6,9 +6,18 @@ const redisClient = get_redis_subscriber("redis_queue");
+ redisClient.on("error", (err) => console.warn("authenticate: redis error", err.message));
  
  async function getSecretFromRedis() {
 -	if (!redisClient.isOpen) await redisClient.connect();
@@ -95,7 +95,7 @@ index 6539977..a40327c 100644
  }
  
  function authenticate_with_frappe(socket, next) {
-@@ -18,7 +27,18 @@ function authenticate_with_frappe(socket, next) {
+@@ -19,7 +28,18 @@ function authenticate_with_frappe(socket, next) {
  		next(new Error("Invalid namespace"));
  	}
  
@@ -115,23 +115,7 @@ index 6539977..a40327c 100644
  		next(new Error("Invalid origin"));
  		return;
  	}
-@@ -54,6 +74,15 @@ function authenticate_with_frappe(socket, next) {
- 		} else if (socket.sid) {
- 			headers["Cookie"] = `sid=${socket.sid}`;
- 		}
-+		// PATCH NOTE (0006): when FRAPPE_BACKEND_URL routes us straight to the
-+		// web pod (bypassing the ingress), the ingress never rewrites Host for
-+		// us. Set Host and X-Frappe-Site-Name explicitly so gunicorn/frappe
-+		// resolves the correct site in multitenancy mode.
-+		const site_name = get_site_name(socket);
-+		if (site_name) {
-+			headers["Host"] = site_name;
-+			headers["X-Frappe-Site-Name"] = site_name;
-+		}
- 		const secret = await getSecretFromRedis();
- 		if (secret) {
- 			headers["X-Frappe-Socket-Secret"] = secret;
-@@ -84,7 +113,12 @@ function authenticate_with_frappe(socket, next) {
+@@ -85,7 +105,12 @@ function authenticate_with_frappe(socket, next) {
  			next();
  		})
  		.catch((e) => {
