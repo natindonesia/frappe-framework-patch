@@ -1,11 +1,19 @@
 diff --git a/frappe/desk/page/desktop/desktop.js b/frappe/desk/page/desktop/desktop.js
-index 7b05c40..4d4c89f 100644
+index 8f8bbbf..1fe681d 100644
 --- a/frappe/desk/page/desktop/desktop.js
 +++ b/frappe/desk/page/desktop/desktop.js
-@@ -285,14 +285,6 @@ class DesktopPage {
+@@ -172,22 +172,6 @@ class DesktopPage {
  				},
- 				order: 30,
+ 				order: 20,
  			},
+-			{
+-				icon: "info",
+-				label: "About",
+-				onclick: function () {
+-					return frappe.ui.toolbar.show_about();
+-				},
+-				order: 30,
+-			},
 -			{
 -				icon: "life-buoy",
 -				label: "Frappe Support",

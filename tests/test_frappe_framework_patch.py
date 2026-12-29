@@ -75,15 +75,9 @@ PATCH_MARKERS = [
         "removed",
     ),
     (
-        "0003-desktop-remove-frappe-support-link.patch",
+        "0003-desktop-remove-external-links.patch",
         "frappe/desk/page/desktop/desktop.js",
         "Frappe Support",
-        "removed",
-    ),
-    (
-        "0004-desktop-remove-about-link.patch",
-        "frappe/desk/page/desktop/desktop.js",
-        "frappe.ui.toolbar.show_about",
         "removed",
     ),
     (
