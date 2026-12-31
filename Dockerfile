@@ -294,21 +294,29 @@ RUN su - frappe -c 'export SUBMODULE=/home/frappe/frappe-bench/apps/frappe \
 # builder output (deploy-base <- builder-base, deploy-latest <- builder-patched)
 # through identical runtime wiring. The apps' .git metadata (kept through the
 # builder stages for the patch preflight) is stripped here so neither final
-# image ships repo metadata.
+# image ships repo metadata. Nested frontend node_modules (studio, flow) are
+# build-only toolchains installed by bench build; prune them so they do not
+# bloat the runtime image or push the SPDX SBOM past GitHub's attestation limit.
 # =============================================================================
 FROM base AS deploy-base
 
 USER frappe
 RUN mkdir -p /home/frappe/logs /home/frappe/frappe-bench/logs
 COPY --from=builder-base --chown=frappe:frappe /home/frappe/frappe-bench /home/frappe/frappe-bench
-RUN find /home/frappe/frappe-bench/apps -mindepth 1 -path "*/.git" -exec rm -rf {} +
+RUN find /home/frappe/frappe-bench/apps -mindepth 1 -path "*/.git" -exec rm -rf {} + \
+    && rm -rf \
+      /home/frappe/frappe-bench/apps/frappe/studio/frontend/node_modules \
+      /home/frappe/frappe-bench/apps/frappe/flow/node_modules
 
 FROM base AS deploy-latest
 
 USER frappe
 RUN mkdir -p /home/frappe/logs /home/frappe/frappe-bench/logs
 COPY --from=builder-patched --chown=frappe:frappe /home/frappe/frappe-bench /home/frappe/frappe-bench
-RUN find /home/frappe/frappe-bench/apps -mindepth 1 -path "*/.git" -exec rm -rf {} +
+RUN find /home/frappe/frappe-bench/apps -mindepth 1 -path "*/.git" -exec rm -rf {} + \
+    && rm -rf \
+      /home/frappe/frappe-bench/apps/frappe/studio/frontend/node_modules \
+      /home/frappe/frappe-bench/apps/frappe/flow/node_modules
 
 # =============================================================================
 # Target frappe-base : variant=base (unpatched reference image).
